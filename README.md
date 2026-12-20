@@ -1,6 +1,7 @@
-<h1 align="center">Hi, I'm Adam :-)</h1>
-
-<p align="center">I live in Stockholm, and I'm currently studying <strong>Frontend development &amp; AI</strong> at Chas Academy.</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./header/dark.svg">
+  <img width="100%" src="./header/light.svg" alt="Hi, I'm Adam :-) — I live in Stockholm, and I'm currently studying Frontend development &amp; AI at Chas Academy.">
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./aquarium/night.gif">

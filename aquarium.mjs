@@ -240,11 +240,7 @@ const gold = [0xbd5122, 0xff8a15, 0xffbd19, 0xffeb59, 0xfffdac]
 const pearl = [0x6061a8, 0x8dbbfa, 0xbff5ff, 0xeaffff, 0xffffff]
 const koi = [
   {
-    x: 192,
-    y: 91,
     scale: 1.13,
-    dir: 1,
-    tilt: -0.14,
     halo: 0xff6935,
     skin: ivory,
     fin: ivory,
@@ -256,24 +252,16 @@ const koi = [
       [88, 0, 4, 5, red],
     ],
   },
-  { x: 384, y: 143, scale: 0.98, dir: -1, tilt: 0.16, halo: 0xffab0a, skin: gold, fin: gold, spots: [] },
+  { scale: 0.98, halo: 0xffab0a, skin: gold, fin: gold, spots: [] },
   {
-    x: 373,
-    y: 55,
     scale: 0.63,
-    dir: -1,
-    tilt: -0.16,
     halo: 0x50eaff,
     skin: pearl,
     fin: pearl,
     spots: [[14, -8, 8, 7, red]],
   },
   {
-    x: 167,
-    y: 168,
     scale: 0.64,
-    dir: 1,
-    tilt: 0.12,
     halo: 0xff7466,
     skin: ivory,
     fin: ivory,
@@ -291,202 +279,521 @@ function shade(colors, l) {
   const v = clamp(l) * 3.999
   return mix(colors[floor(v)], colors[floor(v) + 1], v % 1)
 }
-function radius(x) {
-  if (x < 0 || x > 101) return 0
-  return (
-    (3 + 16 * sin(Math.PI * (x / 101) ** 0.73) ** 0.88 * (1 - (0.18 * x) / 100)) * (x > 88 ? 0.95 : 1)
-  )
+
+const zbuf = new Float32Array(W * H)
+const pi = Math.PI,
+  limit = (v, a, b) => min(b, max(a, v)),
+  lerp = (a, b, t) => a + (b - a) * t
+const ease = (a, b, x) => {
+  const u = clamp((x - a) / (b - a))
+  return u * u * (3 - 2 * u)
 }
-function fish(f, p, id) {
-  const { scale: s, dir: d, skin, fin, spots } = f
-  const phase = p * 3 + id * 2,
-    drift = p + id * 2.7
-  const cx = round(f.x + d * 18 * sin(drift)),
-    cy = round(f.y + 7 * cos(drift + 1))
-  const slope = f.tilt + 0.08 * sin(drift)
-  const bend = (x) =>
-    (x - 53) * slope + (0.6 + 10 * (max(0, x - 30) / 123) ** 2) * sin(phase - x * 0.064)
-  glow(cx + d * 11 * s, cy, 65 * s, f.halo, 0.47, 0.69)
-  // Rasterize each section of the spine so turns never leave gaps.
-  for (let u = floor(-7 * s); u <= 155 * s; u++) {
-    const x = u / s,
-      X = cx + d * (round(55 * s) - u)
-    const shift = bend(x)
-    const height = radius(x)
-    const center = cy + shift * s
-    for (let Y = round(center - 44 * s); Y <= center + 44 * s; Y++) {
-      const y = (Y - center) / s
-      // Forked veil tail
-      if (x >= 95) {
-        const t = (x - 95) / 55,
-          a = abs(y)
-        const outer = 4 + 21 * sin(t * 2.15) ** 1.65 + sin(t * 6 + phase) * t * 3
-        const inner = max(0, (t - 0.44) * 32 + 1.4 * sin(phase + t * 8))
-        if (a < outer && a >= inner && t < 1 && t < 1.01 - 0.17 * (1 - a / outer)) {
-          const ray = sin(((a + 2) / (outer + 2)) * 31 + t * 3)
-          const light = a > outer - 1.6 || a < inner + 1.4 || t > 0.94
-          dot(
-            X,
-            Y,
-            light ? fin[4] : shade(fin, 0.47 + ray * 0.19 + t * 0.21),
-            light ? 0.99 : 0.8 + 0.14 * ray,
+let clock
+function vertex(x, y, z) {
+  return { x, y, z }
+}
+// Orthographic projection with a depth test. Fin rays share edges with the body.
+function tri(a, b, c, col, alpha) {
+  const u = b.x - a.x,
+    v = b.y - a.y,
+    m = c.x - a.x,
+    n = c.y - a.y
+  const det = u * n - v * m
+  if (abs(det) < 0.00001) return
+  const x0 = max(0, Math.ceil(min(a.x, b.x, c.x))),
+    x1 = min(W - 1, floor(max(a.x, b.x, c.x)))
+  const y0 = max(0, Math.ceil(min(a.y, b.y, c.y))),
+    y1 = min(H - 1, floor(max(a.y, b.y, c.y)))
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const s = ((x - a.x) * n - (y - a.y) * m) / det,
+        t = (u * (y - a.y) - v * (x - a.x)) / det
+      if (s < -0.00001 || t < -0.00001 || s + t > 1.00001) continue
+      const z = a.z + s * (b.z - a.z) + t * (c.z - a.z),
+        idx = y * W + x
+      if (z <= zbuf[idx]) continue
+      zbuf[idx] = z
+      pixels[idx] = alpha < 1 ? mix(pixels[idx], col, alpha) : col
+    }
+}
+function quad(a, b, c, d, col, alpha = 1) {
+  tri(a, b, c, col, alpha)
+  tri(a, c, d, col, alpha)
+}
+function widthAt(l) {
+  if (l > 100) return 3.6
+  return 2.4 + 16.9 * sin(pi * (l / 100) ** 0.69) ** 0.81 * (1 - l * 0.002)
+}
+function drawKoi(f) {
+  const { x, y, z, phase, scale, skin, fin, spots, pitch, yaw } = f
+  const s = scale * (0.95 + 0.13 * z),
+    beat = f.beat
+  const X = [x],
+    Y = [y],
+    Z = [0],
+    headings = []
+  const shine = 0.5 + 0.5 * sin(x * 0.049 + y * 0.037 + clock * 3)
+  const haze = clamp(0.65 - z) * 0.16
+  const at = (l, h = 0, w = 0) => {
+    l = round(l)
+    const a = headings[l]
+    return vertex(X[l] - w * sin(a) * s, Y[l] + h * s, Z[l] + w * cos(a) * s)
+  }
+  let angle = yaw
+  for (let i = 0; i < 159; i++) {
+    const u = i / 100
+    const amp = (0.04 + 0.48 * u * u) * beat
+    angle = heading(f.theta + (0.43 - u) * f.lag) + amp * sin(phase - i * 0.055)
+    const tilt = pitch * (1 - 0.4 * u) + (0.02 + 0.14 * u * u) * sin(phase - i * 0.051 + 0.8)
+    headings[i] = angle
+    X.push(X[i] - cos(angle) * s * cos(tilt))
+    Y.push(Y[i] - s * sin(tilt))
+    Z.push(Z[i] - sin(angle) * s * cos(tilt))
+  }
+  // Center the projected body on its route while the nose leads each turn.
+  const dx = x - X[43],
+    dy = y - Y[43]
+  for (let i = 0; i < X.length; i++) {
+    X[i] += dx
+    Y[i] += dy
+  }
+  glow(X[41], Y[41], 67 * s, f.halo, 0.43, 0.68)
+  glow(X[10], Y[10], 45 * s, f.halo, 0.22, 0.85)
+  glow(X[100], Y[100], 46 * s, f.halo, 0.22, 0.8)
+  zbuf.fill(-1e4)
+  // Two flowing lobes, with a notched trailing edge and fine rays.
+  for (const sign of [-1, 1]) {
+    let prev
+    for (let i = 0; i <= 26; i++) {
+      const t = i / 26,
+        row = []
+      for (let j = 0; j <= 16; j++) {
+        const a = j / 16
+        const l = 96 + 54 * t
+        const outer = 4 + 22 * sin(t * 2.12) ** 1.68 + 3 * t * sin(phase - 5 - t * 3)
+        const inner = outer * ease(0.24, 1, t ** 1.52)
+        const h = sign * lerp(inner, outer, a) + t * t * (5 * sin(phase - 6 - t * 2))
+        row.push(at(l, h, sign * 2 * sin(phase + t * 4) * t))
+        if (j && i) {
+          const edge = i === 26 || j === 16 || j === 1
+          quad(
+            prev[j - 1],
+            prev[j],
+            row[j],
+            row[j - 1],
+            edge ? fin[4] : shade(fin, 0.43 + 0.19 * t + 0.16 * cos(j * 2.7 + t)),
+            edge ? 0.98 : 0.78,
           )
         }
       }
-      // Dorsal and pelvic fins
-      if (x > 26 && x < 87 && y < 0) {
-        const t = (x - 26) / 61,
-          h = height + sin(t * 3.14) ** 0.64 * (12 - 7 * t + 2 * sin(phase + t * 5))
-        if (-y < h)
-          dot(X, Y, -y > h - 1.6 ? fin[4] : shade(fin, 0.38 + 0.15 * cos(x * 1.4 + y * 0.86)), 0.82)
-      }
-      if (x > 51 && x < 84 && y > 0) {
-        const t = (x - 51) / 33,
-          h = height + sin(Math.PI * t) * 10
-        if (y < h) dot(X, Y, y > h - 1 ? fin[3] : shade(fin, 0.4 + 0.14 * sin(x + y)), 0.86)
-      }
-      if (height && abs(y) <= height) {
-        const v = y / height
-        let color = skin
-        for (const [a, b, w, h, c] of spots) {
-          if (
-            ((x - a) / w) ** 2 + ((y - b) / h) ** 2 <
-            1 + 0.17 * sin(x * 0.85 + y * 0.4) + 0.09 * sin(y * 1.35)
-          )
-            color = c
-        }
-        let light = 0.54 - 0.36 * v + 0.06 * sin(4 * v)
-        if (x > 25 && x < 90 && abs(v) < 0.88) {
-          const row = floor((y + 20) / 4)
-          const tile = (x + (row % 2) * 2.5) % 5
-          const arc = (((y + 20) % 4) - 2) ** 2 * 0.38 + tile
-          if (arc > 4.65) light -= skin === gold ? 0.24 : 0.12
-          if (arc < 1.45 || (tile > 2.3 && tile < 3.6 && (y + 20) % 4 < 1)) light += 0.14
-        }
-        if (y < -height + 1.55) light = 1
-        if (y > height - 1.25) light = 0.11
-        if (x < 26 && abs(x - 23 + (y - 1) ** 2 * 0.031) < 0.9 && y > -6 && y < 12) light -= 0.19
-        dot(X, Y, shade(color, light))
-      }
-      // Translucent fan-shaped pectoral fin with a travelling ripple.
-      if (x > 24 && x < 62 && y > 3) {
-        const t = (x - 24) / 38,
-          h = sin(Math.PI * t) ** 0.68
-        const a = 6 + t * (24 + 5 * sin(phase - 0.9)) - h * 9,
-          b = a + h * 15
-        if (y > a && y < b)
-          dot(
-            X,
-            Y,
-            y < a + 1.6 || y > b - 1.4
-              ? fin[4]
-              : shade(fin, 0.58 + 0.23 * sin((21 * (y - a)) / (b - a) + 3 * t)),
-            0.87,
-          )
-      }
+      prev = row
     }
   }
-  const pos = (x, y) => [cx + d * (round(55 * s) - x * s), cy + (bend(x) + y) * s]
-  const [ex, ey] = pos(11, -1.7)
-  oval(ex, ey, s * 3.85, s * 3.85, 0xfec846)
-  oval(ex, ey, s * 2.9, s * 3, 0x1c122a)
-  oval(ex + d * s, ey - s, 0.85 * s, 0.85 * s, 0xffffff)
-  line(...pos(0.2, 1.5), ...pos(5, 2.4), 0x973b40)
-  line(...pos(3, 3), ...pos(-1, 7), fin[3])
-  line(...pos(-1, 7), ...pos(3, 9), fin[3], 0.65)
-  const [ax, ay] = pos(38, -15)
-  glow(ax, ay, 17 * s, 0xfff6b2, 0.47)
-  if (sin(phase) > 0.25) star(ax, ay, 3 * s, 0xffffff)
+  for (const sign of [-1, 1]) {
+    let prev
+    for (let i = 0; i <= 30; i++) {
+      const t = i / 30,
+        l = (sign < 0 ? 27 : 54) + t * (sign < 0 ? 55 : 29)
+      const h = widthAt(l),
+        w = sin(pi * t) ** 0.68 * (sign < 0 ? 12 : 9) * (1 - 0.4 * t + 0.13 * sin(phase + t * 4))
+      const a = at(l, sign * h * 0.66),
+        b = at(l + 6 * sin(pi * t), sign * (h + w), w * 0.18 * sin(phase - l * 0.05))
+      if (i) quad(prev[0], prev[1], b, a, shade(fin, 0.44 + 0.15 * sin(i * 2.7)), 0.86)
+      if (i) line(prev[1].x, prev[1].y, b.x, b.y, fin[4], 0.7)
+      prev = [a, b]
+    }
+  }
+  // Body cross sections follow a travelling muscular wave. The flank wraps
+  // around the spine during a turn, exposing the opposite cheek.
+  let previous
+  const sections = 40
+  for (let l = 0; l <= 100; l++) {
+    const r = widthAt(l),
+      row = []
+    for (let j = 0; j <= sections; j++) {
+      const a = (j * tau) / sections
+      row.push(at(l, r * sin(a), r * 0.78 * cos(a)))
+      if (!l || !j) continue
+      const v = sin(a - pi / sections),
+        h = v * r,
+        side = cos(a - pi / sections)
+      let paint = skin
+      for (const [b, c, w, k, d] of spots) {
+        if (
+          ((l - b) / w) ** 2 + ((h - c) / k) ** 2 <
+          1 + 0.14 * sin(l * 0.86 + h * 0.4) + 0.09 * sin(h * 1.34)
+        )
+          paint = d
+      }
+      let light = 0.5 - 0.38 * v + 0.075 * abs(side) + 0.055 * shine
+      if (l > 24 && l < 92 && abs(v) < 0.93) {
+        const band = floor((h + 24) / 4),
+          u = (l + (band % 2) * 2.5) % 5
+        const arc = (((h + 24) % 4) - 2) ** 2 * 0.38 + u
+        if (arc > 4.6) light -= skin === gold ? 0.22 : 0.104
+        if (arc < 1.38) light += 0.115
+        light += 0.1 * max(0, sin(0.22 * l + clock * 7 + 0.12 * h)) ** 10
+      }
+      if (l < 25 && abs(l - 23 + (h - 1) ** 2 * 0.032) < 1 && h > -6 && h < 12) light -= 0.22
+      if (v < -0.96) light = 1
+      if (v > 0.95) light = 0.17
+      const col = shade(paint, light)
+      quad(previous[j - 1], previous[j], row[j], row[j - 1], haze ? mix(col, 0x166ab5, haze) : col)
+    }
+    previous = row
+  }
+  for (const side of [-1, 1]) {
+    // Pectoral fins spread to brake, folding in during a burst.
+    let prev
+    for (let j = 0; j <= 15; j++) {
+      const a = j / 15,
+        row = []
+      for (let i = 0; i <= 12; i++) {
+        const t = i / 12,
+          spread = 1.17 - 0.3 * beat + 0.15 * sin(phase + side)
+        const l = 23 + t * (29 + 9 * a + 5 * sin(pi * a))
+        const h = 4 + t * (8 + 19 * a) * spread + sin(t * pi) * 3
+        const w = side * (11 + t * (13 + 5 * sin(pi * a)) * spread)
+        row.push(at(l, h, w))
+        if (i && j)
+          quad(
+            prev[i - 1],
+            prev[i],
+            row[i],
+            row[i - 1],
+            j === 15 || i === 12 || j === 1 ? fin[4] : shade(fin, 0.54 + 0.15 * cos(j * 2.5 + t)),
+            0.86,
+          )
+      }
+      prev = row
+    }
+    const e = at(11, -1.7, side * widthAt(11) * 0.77)
+    const facing = side * cos(headings[11])
+    if (
+      facing > -0.1 &&
+      e.x > 0 &&
+      e.x < W - 1 &&
+      e.y > 0 &&
+      e.y < H - 1 &&
+      e.z >= zbuf[round(e.y) * W + round(e.x)] - 2.6
+    ) {
+      const w = s * (0.55 + 0.45 * max(0, facing))
+      oval(e.x, e.y, w * 3.9, s * 3.9, 0xffc749)
+      oval(e.x, e.y, w * 3.15, s * 3.12, 0x120e2c)
+      oval(e.x + 0.87 * w, e.y - 1.13 * s, max(0.6, s), max(0.6, s), 0xffffff)
+    }
+    if (facing > -0.18) {
+      const a = at(2, 2, side * 3),
+        b = at(1, 7, side * 6),
+        c = at(6, 9, side * 8)
+      line(a.x, a.y, b.x, b.y, fin[3], 0.93)
+      line(b.x, b.y, c.x, c.y, fin[3], 0.83)
+    }
+  }
+  if (sin(yaw) > -0.27) {
+    const a = at(1, 1, -3),
+      b = at(1, 1, 3)
+    line(a.x, a.y, b.x, b.y, 0xae4c42)
+  }
+  if (shine > 0.55) {
+    const glint = at(36, -16)
+    glow(glint.x, glint.y, 15 * s, 0xffffbd, 0.5 * shine)
+    if (shine > 0.96) star(glint.x, glint.y, 3 * s, 0xffffee)
+  }
 }
 
-function shoal(t, commits) {
-  seed = 7801
-  const n = schoolSize(commits)
-  for (let i = 0; i < n; i++) {
-    const d = i % 2 === 0 ? 1 : -1
-    const phase = t * tau + i * 0.12
-    const x = 88 + ((floor(i / 2) * 149 + 83 + (d === 1 ? 65 : 0)) % 373) + d * 26 * sin(phase)
-    const y = (d === 1 ? 202 : 36) + between(-12, 10) + 4 * sin(phase * 2 + i)
-    const w = between(3, 5)
-    const color = i % 3 ? 0x5efaff : 0xffdb70
-    glow(x, y, 14, color, 0.47, 0.68)
-    oval(x, y, w, w * 0.44, 0x238cc3)
-    line(x - w * d, y, x + w * d, y - 0.5, color)
-    line(x - w * d, y, x - w * 1.6 * d, y - 2, color)
-    line(x - w * d, y, x - w * 1.6 * d, y + 1, color)
-    dot(x + d * w * 0.6, y - 1, 0xffffff)
-    dot(x + d * w * 0.69, y, 0x101947)
+// One full turn of the clock is one GIF loop. Slow near the ends of the
+// tank and let the tail follow the turn a little later than the head.
+const heading = (a) => Math.atan2(0.34 * sin(a), cos(a))
+const routes = [
+  { offset: -0.58, span: 166, level: 97, rise: 19, pace: 0.17, beats: 13 },
+  { offset: 2.52, span: 151, level: 143, rise: 22, pace: 0.22, beats: 11 },
+  { offset: 2.93, span: 196, level: 57, rise: 19, pace: 0.27, beats: 16 },
+  { offset: -1.22, span: 179, level: 180, rise: 18, pace: 0.31, beats: 15 },
+]
+function path(i, t) {
+  const r = routes[i]
+  const theta = t + r.offset + r.pace * sin(2 * t + i * 2.4) + 0.065 * sin(t * 4 + i)
+  const x = mid + r.span * sin(theta)
+  const y = r.level + r.rise * sin(2 * t + i * 1.7 - 0.23) + 7 * cos(3 * t + i * 0.72)
+  return { x, y, theta }
+}
+function swim(t) {
+  const group = koi.map((body, i) => ({ ...body, ...path(i, t) }))
+  // Deflect neighbouring paths vertically when fish pass one another.
+  for (let pass = 0; pass < 4; pass++)
+    for (let i = 0; i < group.length; i++)
+      for (let j = i + 1; j < group.length; j++) {
+        const a = group[i],
+          b = group[j],
+          dir = Math.sign(routes[j].level - routes[i].level)
+        const gap = 29 * (a.scale + b.scale) * (1 - ease(35, 145, abs(a.x - b.x)))
+        if (gap === 0) continue
+        const push = max(0, gap - (b.y - a.y) * dir) * 0.5
+        a.y = limit(a.y - push * dir, 37, 202)
+        b.y = limit(b.y + push * dir, 37, 202)
+      }
+  return group
+}
+function pose(t) {
+  const ahead = swim(t + 0.045),
+    back = swim(t - 0.045)
+  return swim(t).map((f, i) => {
+    const a = f.theta,
+      yaw = heading(a)
+    const vy = ahead[i].y - back[i].y,
+      vx = ahead[i].x - back[i].x
+    const pitch = limit(Math.atan2(vy, Math.hypot(vx, 6)), -0.34, 0.34)
+    const phase = t * routes[i].beats + i * 1.86 + 0.68 * sin(t * 4 + i)
+    const z = 0.52 - 0.32 * cos(a) + 0.11 * sin(t * 2 + i)
+    const beat = 0.58 + 0.23 * sin(4 * t + i) + 0.29 * abs(sin(yaw))
+    return { ...f, yaw, pitch, phase, z, beat, lag: 0.48 * f.scale }
+  })
+}
+
+// Tiny jewel fish. The flash on the flank, the dark outline around the
+// eye and the fork in the tail remain legible at the profile's small size.
+const shoalColors = [
+  [0x102451, 0x195795, 0x078cca, 0x14e3e3, 0xafffff, 0xff4843, 0xffae6c],
+  [0x382050, 0x962d54, 0xf56b27, 0xffb423, 0xfff1a3, 0xff653b, 0xffd571],
+  [0x201e61, 0x4c429e, 0x7867eb, 0xb58dff, 0xfbe9ff, 0x26cafa, 0x9ffffe],
+]
+function minnow(m) {
+  const { x, y, phase, dir, tilt, colors: c } = m
+  const spread = 0.46 + 0.54 * abs(dir)
+  const d = dir >= 0 ? 1 : -1
+  const flick = sin(phase)
+  const tip = 6 * spread + 4.5 + 1.65 * cos(phase)
+  const point = (u, v) => [round(x + d * u), round(y + v + tilt * u)]
+  const stroke = (u, v, U, V, col) => line(...point(u, v), ...point(U, V), col)
+  glow(x, y, 16, c[3], 0.38, 0.67)
+  const root = -5 * spread
+  // Separate fin lobes with a bright trailing edge.
+  for (const s of [-1, 1]) {
+    for (let i = 0; i <= 4; i++)
+      stroke(root, 0, -tip + 1.6 * sin(i * 0.77), s * i + flick, i === 4 ? c[6] : c[5])
+    stroke(root, 0, -tip + 2, s * 2 + flick, c[3])
+  }
+  for (let j = -3; j <= 1; j++) {
+    stroke(j * spread, -2, (j - 1) * spread, j < 0 ? -5 : -4, j === -3 ? c[4] : c[2])
+  }
+  // Taper the body into the tail and round the forehead.
+  const length = round(8 * spread)
+  for (let i = -length; i <= length; i++) {
+    const u = i / length
+    const h = round(1 + 2.85 * sqrt(max(0, 1 - u * u)) * (0.91 + 0.28 * u))
+    stroke(i, -h, i, h, c[0])
+    stroke(i, -h + 1, i, h - 1, c[2])
+    if (h > 1) {
+      stroke(i, 0, i, h - 1, u < 0.12 ? c[5] : c[3])
+      dot(...point(i, -1), c[3])
+      dot(...point(i, h - 1), u < 0 ? c[6] : c[4])
+      if (u < 0.55) dot(...point(i, -h + 1), c[4])
+    }
+  }
+  stroke(1, 1, -1, 3 + flick, c[6])
+  dot(...point(-2, 0), c[4])
+  const [ex, ey] = point(length - 2, -0.55)
+  oval(ex, ey, 1.65, 1.6, c[4])
+  oval(ex, ey, 1.1, 1.2, 0x070e30)
+  dot(ex + d, ey - 1, 0xffffff)
+}
+export const schoolSize = (commits) => min(34, 5 + floor(Math.sqrt(commits) * 0.72))
+function school(t, count, group) {
+  const fish = []
+  for (let i = 0; i < count; i++) {
+    const g = i % 3,
+      rank = floor(i / 3)
+    const a = t * (g === 1 ? 2 : 1) + [-1.11, 3.3, 3.04][g] + 0.15 * sin(3 * t + g) + 0.023 * rank
+    const phase = (19 + (i % 5)) * t + i * 3.1
+    const dir = cos(a)
+    const x = mid + [197, 162, 183][g] * sin(a) + ((rank % 4) - 1.5) * 27 + 7 * sin(t * 4 + i)
+    const y =
+      [72, 192, 48][g] +
+      [34, 12, 23][g] * sin(2 * a + g) +
+      (((rank * 2) % 5) - 2) * 9 +
+      4 * sin(5 * t + i)
+    fish.push({
+      x,
+      y,
+      phase,
+      dir,
+      tilt: 0.16 * cos(2 * a + g) + 0.07 * sin(5 * t + i),
+      colors: shoalColors[[0, 1, 0, 2, 0][(rank + g) % 5]],
+    })
+  }
+  // Give the school room to split around a passing koi.
+  for (let k = 0; k < 4; k++)
+    for (let i = 0; i < count; i++) {
+      const f = fish[i]
+      for (const big of group) {
+        const dx = abs(f.x - big.x + cos(big.yaw) * 12)
+        const dy = f.y - big.y
+        const space = (big.scale * 32 + 7) * (1 - ease(24, 103 * big.scale, dx))
+        f.y += Math.sign(dy) * max(0, space - abs(dy)) * 0.55
+      }
+      for (let j = 0; j < i; j++) {
+        const b = fish[j],
+          dx = f.x - b.x,
+          dy = f.y - b.y
+        if (abs(dx) > 28 || abs(dy) > 15) continue
+        const p = (1 - abs(dx) / 28) * (1 - abs(dy) / 15)
+        const sx = (dx < 0 ? -1 : 1) * p * 5,
+          sy = (dy < 0 ? -1 : 1) * p * 4
+        f.x += sx
+        b.x -= sx
+        f.y += sy
+        b.y -= sy
+      }
+      f.x = limit(f.x, 17, W - 17)
+      f.y = limit(f.y, 18, 215)
+    }
+  return fish
+}
+
+// Smooth the avoidance impulses across the loop boundary as well. A fast
+// turn by a large fish shouldn't make a startled minnow teleport.
+function schoolTracks(count) {
+  const tracks = Array.from({ length: frames }, (_, i) => {
+    const t = (tau * i) / frames
+    return school(t, count, pose(t))
+  })
+  return tracks.map((frame, i) =>
+    frame.map((f, j) => {
+      let x = 0,
+        y = 0,
+        weight = 0
+      for (let k = -6; k <= 6; k++) {
+        const sample = tracks[(i + k + frames) % frames][j]
+        const w = 7 - abs(k)
+        x += w * sample.x
+        y += w * sample.y
+        weight += w
+      }
+      return { ...f, x: x / weight, y: y / weight }
+    }),
+  )
+}
+
+function sunbeams() {
+  for (let i = 0; i < 9; i++) {
+    const x = 114 + i * 41 + sin(i) * 15
+    for (let y = 0; y < 164; y++) {
+      const left = x + (x - 398) * y * 0.0025
+      const w = 10 + 6 * cos(i) + y * 0.072
+      const a = 0.132 * (1 - y / 164) ** 2
+      for (let j = 0; j < w; j++) dot(left + j, y, 0x9fffff, a * sin((pi * j) / w))
+    }
   }
 }
-function animate(t, commits) {
-  const p = t * tau
-  shoal(t, commits)
-  seed = 2251
-  for (let i = 0; i < 75; i++) {
-    const x = between(12, W - 12) + 5 * sin(p + i),
-      y = between(11, 224) + 5 * sin(p * 2 + i)
-    const k = 0.48 + 0.48 * sin(p * 2 + i * 34)
-    glow(x, y, 8, 0x26ffff, k * 0.69)
+function waterLight(t) {
+  for (let i = 0; i < 74; i++) {
+    const x = (i * 231.62 + 7 * sin(t * 2 + i) + W) % W,
+      y = (i * 27.37 + H + 9 * cos(t * 2 + i * 3)) % H
+    const k = 0.48 + 0.48 * sin(t * 5 + i * 34)
+    glow(x, y, 5, 0x26ffff, k * 0.69)
     if (k > 0.3) dot(x, y, 0xe0ffff, k)
     if (k > 0.93) star(x, y, 2, 0xffffff)
+    if (i < 65) line(x, 7 + sin(i) * 6, x + 9 + 7 * cos(t * 3 + i), 7 + sin(i) * 6, 0xc3ffff, k * 0.65)
   }
-  for (const [i, f] of koi.entries()) fish(f, p, i)
-  for (let i = 0; i < 47; i++) {
-    const y = ((rand() + 1 - t) % 1) * 231
-    const x = pick([47, 96, 274, 469, 515]) + between(-13, 13) + 3 * cos(p * 3 + i)
-    const r = between(0.7, 3.3)
-    const a = clamp(min(231 - y, y) / 16)
+}
+function bubbles(t) {
+  for (let i = 0; i < 48; i++) {
+    const y = 232 - ((i * 137.9 + (t / tau) * (1 + (i % 2)) * 232) % 232)
+    const x = [47, 96, 272, 469, 515][i % 5] + sin(i * 62) * 11 + 3 * cos(t * 6 + i)
+    const r = 1 + (i % 7) * 0.4,
+      a = clamp(min(232 - y, y) / 16)
     glow(x, y, 3 * r, 0x5cffff, a * 0.37)
     for (let j = 0; j < 20; j++) dot(x + cos(j * 0.314) * r, y + sin(j * 0.314) * r, 0x99faff, 0.4 * a)
     dot(x - r * 0.55, y - r * 0.62, 0xffffff, a)
   }
 }
-function rgba() {
-  const out = new Uint8Array(W * H * 4)
-  for (let i = 0; i < pixels.length; i++) {
-    out[i * 4] = pixels[i] >> 16
-    out[i * 4 + 1] = pixels[i] >> 8
-    out[i * 4 + 2] = pixels[i]
-    out[i * 4 + 3] = 255
+export function scene(commits, light) {
+  day = light
+  const buffer = new Uint32Array(W * H)
+  pixels = buffer
+  seed = 35281
+  water()
+  bed()
+  sunbeams()
+  const base = pixels.slice(),
+    tracks = schoolTracks(schoolSize(commits))
+  return (fraction) => {
+    day = light
+    pixels = buffer
+    pixels.set(base)
+    clock = tau * (fraction % 1)
+    waterLight(clock)
+    const group = pose(clock)
+    for (const f of tracks[round(fraction * frames) % frames]) minnow(f)
+    for (const f of group.sort((a, b) => a.z - b.z)) drawKoi(f)
+    bubbles(clock)
+    const out = new Uint8Array(W * H * 4)
+    for (let i = 0; i < pixels.length; i++) {
+      const c = pixels[i]
+      out[4 * i] = c >> 16
+      out[4 * i + 1] = c >> 8
+      out[4 * i + 2] = c
+      out[4 * i + 3] = 255
+    }
+    return { rgba: out, base }
   }
-  return out
 }
-export const schoolSize = (commits) => min(34, 5 + floor(Math.sqrt(commits) * 0.72))
+
+// Reuse a single colour lookup table so the stationary plants don't shimmer
+// as different fish pass in front of them. Reserve 255 for transparent deltas.
+function colorIndex(palette) {
+  const rgb = new Uint8Array(65536 * 4)
+  for (let i = 0; i < 65536; i++) {
+    rgb[4 * i] = (i >> 11) * 8 + 4
+    rgb[4 * i + 1] = ((i >> 5) & 63) * 4 + 2
+    rgb[4 * i + 2] = (i & 31) * 8 + 4
+    rgb[4 * i + 3] = 255
+  }
+  return applyPalette(rgb, palette)
+}
+const frames = 210
 export function render(commits) {
-  for (day of [false, true]) {
-    pixels = new Uint32Array(W * H)
-    seed = 35281
-    water()
-    bed()
-    for (const f of koi) glow(f.x, f.y, 109 * f.scale, f.halo, tint(0.35, 0.25), 0.56)
-    const base = pixels.slice(),
+  for (const light of [false, true]) {
+    const draw = scene(commits, light),
       gif = GIFEncoder()
-    let palette, prev
-    for (let f = 0; f < 72; f++) {
-      pixels.set(base)
-      animate(f / 72, commits)
-      const frame = rgba()
-      palette ??= quantize(frame, 255)
-      const index = applyPalette(frame, palette)
-      // Double each pixel and store only changes after the first frame.
-      const out = new Uint8Array(W * H * 4)
-      for (let j = 0; j < H; j++)
-        for (let i = 0; i < W; i++) {
-          const src = j * W + i,
-            dest = j * 4 * W + 2 * i
-          const c = prev && index[src] === prev[src] ? 255 : index[src]
-          out[dest] = out[dest + 1] = out[dest + 2 * W] = out[dest + 2 * W + 1] = c
+    const { rgba: first, base } = draw(0)
+    const palette = quantize(first, 255),
+      lookup = colorIndex(palette)
+    const prev = new Uint8Array(W * H),
+      out = new Uint8Array(W * H * 4),
+      history = new Uint8Array(first.length)
+    for (let f = 0; f < frames; f++) {
+      const rgba = f ? draw(f / frames).rgba : first
+      for (let i = 0; i < W * H; i++) {
+        const k = i * 4
+        const key = ((rgba[k] & 248) << 8) | ((rgba[k + 1] & 252) << 3) | (rgba[k + 2] >> 3)
+        const next = lookup[key]
+        const diff =
+          abs(rgba[k] - history[k]) +
+          abs(rgba[k + 1] - history[k + 1]) +
+          abs(rgba[k + 2] - history[k + 2])
+        // Always restore the original backdrop after a fish or its glow passes.
+        const resting = base[i] === ((rgba[k] << 16) | (rgba[k + 1] << 8) | rgba[k + 2])
+        const c = f && (next === prev[i] || (!resting && diff < 24)) ? 255 : next
+        if (c !== 255) {
+          history[k] = rgba[k]
+          history[k + 1] = rgba[k + 1]
+          history[k + 2] = rgba[k + 2]
+          prev[i] = next
         }
+        const dst = 2 * i + floor(i / W) * 2 * W
+        out[dst] = out[dst + 1] = out[dst + 2 * W] = out[dst + 2 * W + 1] = c
+      }
       gif.writeFrame(out, W * 2, H * 2, {
         palette: f ? undefined : [...palette, [0, 0, 0]],
         transparent: f > 0,
         transparentIndex: 255,
         dispose: 1,
-        delay: 90,
+        delay: 80,
       })
-      prev = index
     }
     gif.finish()
-    writeFileSync(day ? 'koi-day.gif' : 'koi-night.gif', gif.bytes())
+    writeFileSync(light ? 'koi-day.gif' : 'koi-night.gif', gif.bytes())
   }
 }

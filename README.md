@@ -1,5 +1,7 @@
 <h1 align="center">Hi, I'm Adam</h1>
 
+<p align="center">I live in Stockholm, and I'm currently studying frontend development &amp; AI at Chas Academy.</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./koi-night.gif">
   <img width="100%" src="./koi-day.gif" alt="Four glowing koi swim through blue water among bubbles, tiny fish and luminous plants.">
@@ -15,5 +17,6 @@
   <img src="./icons/javascript.svg" width="42" height="42" alt="JavaScript" title="JavaScript">&nbsp;&nbsp;&nbsp;
   <img src="./icons/typescript.svg" width="42" height="42" alt="TypeScript" title="TypeScript">&nbsp;&nbsp;&nbsp;
   <img src="./icons/tailwindcss.svg" width="42" height="42" alt="Tailwind CSS" title="Tailwind CSS">&nbsp;&nbsp;&nbsp;
-  <img src="./icons/react.svg" width="42" height="42" alt="React" title="React">
+  <img src="./icons/react.svg" width="42" height="42" alt="React" title="React">&nbsp;&nbsp;&nbsp;
+  <img src="./icons/t3-code.png" width="42" height="42" alt="T3 Code" title="T3 Code">
 </p>

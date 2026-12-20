@@ -1,18 +1,19 @@
+<h1 align="center">Hi, I'm Adam</h1>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./night.gif">
-  <img width="100%" src="./day.gif" alt="A flowering tree under glass by a mountain lake. Lanterns glow above tiny mushrooms and a waterfall.">
+  <img width="100%" src="./day.gif" alt="Four glowing koi swim through blue water among bubbles, tiny fish and luminous plants.">
 </picture>
 
 <p align="center">
-  My commits grow the tree. Your water brings out golden flowers.
+  <sub>206 commits · 15 minnows · 4 koi</sub>
 </p>
+
+<h3 align="center">Tech that I love</h3>
 
 <p align="center">
-  <a href="https://github.com/adholm/adholm/issues/new?title=Water%20the%20terrarium&amp;body=%F0%9F%92%A7%20A%20drop%20for%20the%20garden."><img src="./water.svg" alt="Water the terrarium" width="228"></a>
-  <br>
-  <sub>Submit the prefilled issue to water the tree. Each flower lasts a week.</sub>
+  <img src="./icons/javascript.svg" width="42" height="42" alt="JavaScript" title="JavaScript">&nbsp;&nbsp;&nbsp;
+  <img src="./icons/typescript.svg" width="42" height="42" alt="TypeScript" title="TypeScript">&nbsp;&nbsp;&nbsp;
+  <img src="./icons/tailwindcss.svg" width="42" height="42" alt="Tailwind CSS" title="Tailwind CSS">&nbsp;&nbsp;&nbsp;
+  <img src="./icons/react.svg" width="42" height="42" alt="React" title="React">
 </p>
-
-<!-- garden:start -->
-<p align="center"><sub>15 public commits · 1 bloom &nbsp; ✦ &nbsp; <a href="./day.gif">Day</a> · <a href="./night.gif">Night</a></sub></p>
-<!-- garden:end -->

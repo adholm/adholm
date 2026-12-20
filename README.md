@@ -1,8 +1,8 @@
 <h1 align="center">Hi, I'm Adam</h1>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./night.gif">
-  <img width="100%" src="./day.gif" alt="Four glowing koi swim through blue water among bubbles, tiny fish and luminous plants.">
+  <source media="(prefers-color-scheme: dark)" srcset="./koi-night.gif">
+  <img width="100%" src="./koi-day.gif" alt="Four glowing koi swim through blue water among bubbles, tiny fish and luminous plants.">
 </picture>
 
 <p align="center">

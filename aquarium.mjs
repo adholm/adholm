@@ -487,6 +487,6 @@ export function render(commits) {
       prev = index
     }
     gif.finish()
-    writeFileSync(day ? 'day.gif' : 'night.gif', gif.bytes())
+    writeFileSync(day ? 'koi-day.gif' : 'koi-night.gif', gif.bytes())
   }
 }

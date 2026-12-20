@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "gifenc": "1.0.3"
+  },
+  "name": "adholm-garden",
+  "private": true
+}

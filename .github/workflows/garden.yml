@@ -1,0 +1,52 @@
+name: Tend the terrarium
+
+on:
+  schedule:
+    - cron: '27 5,17 * * *'
+  workflow_dispatch:
+  issues:
+    types: [opened]
+  push:
+    branches: [main]
+    paths:
+      - '*.mjs'
+      - 'package*.json'
+      - '.github/workflows/garden.yml'
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  garden:
+    if: github.event_name != 'issues' || github.event.issue.title == 'Water the terrarium'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: terrarium
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - run: node --test
+      - run: node tend.mjs update
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Save garden
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md garden.json day.gif night.gif
+          if ! git diff --cached --quiet; then
+            git commit -m "Tend the terrarium"
+            git push origin HEAD:main
+          fi
+      - run: node tend.mjs close
+        env:
+          GH_TOKEN: ${{ github.token }}

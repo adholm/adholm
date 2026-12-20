@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./header/dark.svg">
-  <img width="100%" src="./header/light.svg" alt="Hi, I'm Adam :-) — I live in Stockholm, and I'm currently studying Frontend development &amp; AI at Chas Academy.">
+  <source media="(prefers-color-scheme: dark)" srcset="./header/profile-dark.svg">
+  <img width="100%" src="./header/profile-light.svg" alt="Hi, I'm Adam :-) — I live in Stockholm, and I'm currently studying Frontend development &amp; AI at Chas Academy.">
 </picture>
 
 <picture>

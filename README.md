@@ -3,8 +3,8 @@
 <p align="center">I live in Stockholm, and I'm currently studying frontend development &amp; AI at Chas Academy.</p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./koi-night.gif">
-  <img width="100%" src="./koi-day.gif" alt="Four glowing koi swim through blue water among bubbles, tiny fish and luminous plants.">
+  <source media="(prefers-color-scheme: dark)" srcset="./aquarium/night.gif">
+  <img width="100%" src="./aquarium/day.gif" alt="Four glowing koi swim through blue water among bubbles, tiny fish and luminous plants.">
 </picture>
 
 <p align="center">

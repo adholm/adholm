@@ -794,6 +794,6 @@ export function render(commits) {
       })
     }
     gif.finish()
-    writeFileSync(light ? 'koi-day.gif' : 'koi-night.gif', gif.bytes())
+    writeFileSync(light ? 'aquarium/day.gif' : 'aquarium/night.gif', gif.bytes())
   }
 }

@@ -11,7 +11,7 @@
   <sub>210 commits · 15 minnows · 4 koi</sub>
 </p>
 
-<h3 align="center">Tech that I love</h3>
+<h3 align="center">Some tech that I like:</h3>
 
 <p align="center">
   <img src="./icons/javascript.svg" width="42" height="42" alt="JavaScript" title="JavaScript">&nbsp;&nbsp;&nbsp;
